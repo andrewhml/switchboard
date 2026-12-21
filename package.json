@@ -1,0 +1,11 @@
+{
+  "name": "codex-micro-rex",
+  "version": "0.1.0",
+  "description": "Use the Codex Micro's Agent Keys to watch and jump between Rex sessions",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.4" },
+  "bin": { "codex-micro-rex": "src/cli.mjs" },
+  "scripts": { "test": "node --test", "start": "node src/cli.mjs run" },
+  "dependencies": { "@worklouder/input-kit": "0.5.0" }
+}

@@ -1,0 +1,8 @@
+{
+  "hosts": [],
+  "holdMs": 800,
+  "legend": "bottom-right",
+  "layers": { "com.openai.codex": 1, "com.superlogical.rex": 2, "default": 3 },
+  "apps": ["/Applications/ChatGPT.app", "/Applications/Rex.app", "/Applications/Safari.app"],
+  "dictationKeys": ["KC_LCTL", "KC_LALT", "KC_SPC"]
+}

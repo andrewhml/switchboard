@@ -1,0 +1,92 @@
+# codex-micro-rex
+
+Turns the Agent Keys on a Work Louder Codex Micro into live status lights and jump keys for [Rex](https://www.superlogical.com/rex/docs) terminal sessions, on this Mac and on other machines Rex can reach. Works with any program that reports its status to Rex, such as Claude Code and Codex CLI.
+
+## Keys on the Rex layer
+
+| Control | Does |
+|---|---|
+| A1-A6 | Tap: jump to that session. Tap again: next tab. Hold: pin the session on screen to this key, or unpin it |
+| Key 1 | Tap: jump to the pane that has waited longest for an answer, on any machine, or else to a finished one you haven't opened. Hold: show which session is on which key |
+| Key 2 | Press Enter in the pane on screen, only if Rex is in front and nothing is still switching |
+| Key 3 | Esc |
+| Key 4 | New tab |
+| Mic | Dictation shortcut, held while the key is held |
+| Send | Enter |
+| Dial | Scroll, in a shell or a full-screen program. Press for the latest output |
+| Stick | Move to the pane in that direction. Input shows its own radial menu while you push |
+
+| Light | Meaning |
+|---|---|
+| Amber | Waiting for you |
+| Red | Error |
+| Blue | Working |
+| Green | Finished, not opened yet |
+| White | Idle, or finished and opened |
+| Dim white | No status reported |
+| Pulsing | On screen now |
+
+Keys without a pin fill themselves. A waiting session can take the key of the least recently active session.
+
+## Keys on the General layer
+
+Optional, for every other app. It works without the bridge, apart from one stick direction.
+
+| Control | Does |
+|---|---|
+| A1-A6 | Open the apps listed in your config |
+| Key 1 | Tap: copy. Double tap: paste |
+| Key 2 | Cmd+Enter |
+| Key 3, Key 4 | Esc, new tab |
+| Mic, Send | Dictation shortcut, Enter |
+| Dial | Volume. Press to mute |
+| Stick | Up: jump to the Rex pane that has waited longest for an answer, or else to a finished one you haven't opened, or else just open Rex (needs the bridge). Down: copy an area of the screen. Left and right: previous and next window of the current app |
+
+## Requirements
+
+- macOS, the Rex app and its `rex` command
+- Work Louder Input 1.2.0 or later, running, with the pad connected over USB
+- Node 22.4 or later
+
+Tested with Rex 1.0.2, Input 1.2.0 and pad firmware 0.7.0.
+
+## Setup
+
+```sh
+npm install --ignore-scripts
+mkdir -p ~/.config/codex-micro-rex
+cp -n config.example.json ~/.config/codex-micro-rex/config.json
+```
+
+Edit `~/.config/codex-micro-rex/config.json` before you add the layer:
+
+- `hosts`: other machines, as the names you use with `rex -S NAME`
+- `legend`: where the on-screen key map sits: `bottom-right`, `bottom-left`, `top-right`, `top-left`, or `false` for none
+- `layers`: which pad layer each app uses, by bundle ID and layer number, counting from 1. Add `"default"` for every other app; without it, other apps leave the layer alone. The numbers change if you add or delete layers
+- `apps`: up to six app paths for the General layer. They are written into the layer when you add it
+- `holdMs`: how long a hold is before it pins
+- `dictationKeys`: your dictation app's shortcut, as Input keycodes. It is written into the layer, so change it later in Input, in the action named "Dictate"
+
+Then:
+
+```sh
+node src/cli.mjs pair         # approve the request in Input
+node src/cli.mjs add-layer rex        # once; a second run adds a second copy
+node src/cli.mjs add-layer general    # optional
+cat rex/bindings.lua >> ~/.config/rex/init.lua
+rex config check && rex config reload
+node src/cli.mjs install      # starts now and at login
+```
+
+macOS asks whether `node` may control Rex. Allow it; jumping depends on it. The bridge switches layers itself, so you don't need app links in Input. Deleting a linked layer in Input 1.2.0 can leave a dead link that stops switching.
+
+## Safety
+
+- The bridge sends one kind of input: Enter, from Key 2, to the pane it has just confirmed is on screen. If anything is uncertain, the press is dropped.
+- For five seconds after a failed jump, Key 2 does nothing.
+- The Send key is a plain Enter from the pad and has no such check.
+- The pairing token is kept in the macOS Keychain.
+
+## If something is off
+
+The log is `~/Library/Logs/codex-micro-rex.log`. If the bridge stops, the last colors stay lit until it returns. `node src/cli.mjs uninstall` stops it and removes it from login. Run `npm test` for the tests.
