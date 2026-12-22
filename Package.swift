@@ -5,11 +5,11 @@ import PackageDescription
 let main: [SwiftSetting] = [.defaultIsolation(MainActor.self)]
 
 let package = Package(
-    name: "codex-micro-rex",
+    name: "switchboard",
     platforms: [.macOS(.v14)],
     targets: [
-        .target(name: "MicroRex", swiftSettings: main),
-        .executableTarget(name: "codex-micro-rex", dependencies: ["MicroRex"], swiftSettings: main),
-        .testTarget(name: "MicroRexTests", dependencies: ["MicroRex"], swiftSettings: main),
+        .target(name: "SwitchboardCore", swiftSettings: main),
+        .executableTarget(name: "switchboard", dependencies: ["SwitchboardCore"], swiftSettings: main),
+        .testTarget(name: "SwitchboardTests", dependencies: ["SwitchboardCore"], swiftSettings: main),
     ]
 )

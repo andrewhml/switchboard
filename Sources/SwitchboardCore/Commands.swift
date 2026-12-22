@@ -16,13 +16,13 @@ public enum Commands {
         switch name {
         case "rex": layer = rexLayer(config)
         case "general": layer = generalLayer(config)
-        default: throw Problem("Usage: codex-micro-rex add-layer rex|general [--dry-run]")
+        default: throw Problem("Usage: switchboard add-layer rex|general [--dry-run]")
         }
         if dryRun {
             let json = try JSONSerialization.data(withJSONObject: layer, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
             return print(String(decoding: json, as: UTF8.self))
         }
-        guard let token = await Keychain.load() else { throw Problem("Not paired yet. Run: codex-micro-rex pair") }
+        guard let token = await Keychain.load() else { throw Problem("Not paired yet. Run: switchboard pair") }
         let client = try await InputClient.connect()
         defer { client.close() }
         try await client.authenticate(token)
@@ -32,9 +32,9 @@ public enum Commands {
         print("Added the layer. Running this again adds a second copy.")
     }
 
-    private static let label = "com.codex-micro-rex"
+    private static let label = "io.github.andrewhml.switchboard"
     private static let plist = Config.home.appending(path: "Library/LaunchAgents/\(label).plist")
-    private static let logPath = Config.home.appending(path: "Library/Logs/codex-micro-rex.log").path
+    private static let logPath = Config.home.appending(path: "Library/Logs/switchboard.log").path
     private static let domain = "gui/\(getuid())"
 
     public static func install() async throws {

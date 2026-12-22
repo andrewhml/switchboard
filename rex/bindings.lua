@@ -28,7 +28,7 @@ rex.action{ name = "micro_latest", title = "Micro: Latest Output", run = functio
 end }
 -- Tells the bridge which pane is on screen. Only an action that runs in the app knows it.
 rex.action{ name = "micro_where", title = "Micro: Report Pane", run = function(ctx)
-  local file = io.open(os.getenv("HOME") .. "/.local/state/codex-micro-rex/screen", "w")
+  local file = io.open(os.getenv("HOME") .. "/.local/state/switchboard/screen", "w")
   if not file then return end
   file:write(tostring(ctx.session_id) .. " " .. tostring(ctx.block_id))
   file:close()

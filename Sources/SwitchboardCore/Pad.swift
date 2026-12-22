@@ -3,7 +3,7 @@ import Foundation
 // The pairing token stays in the Keychain. The `security` tool owns the entry, so a rebuilt app can
 // still read it, and it goes in over stdin so it never shows up in the process list.
 enum Keychain {
-    private static let item = ["-s", "codex-micro-rex", "-a", "input-kit"]
+    private static let item = ["-s", "switchboard", "-a", "input-kit"]
 
     static func load() async -> InputClient.Token? {
         guard let text = try? await run("/usr/bin/security", ["find-generic-password"] + item + ["-w"]),
@@ -54,7 +54,7 @@ public final class Pad: PadAPI {
 
     private func open() async {
         guard let token = await Keychain.load() else {
-            onProblem("Not paired yet. Run: codex-micro-rex pair")
+            onProblem("Not paired yet. Run: switchboard pair")
             return again()
         }
         var opened: InputClient?

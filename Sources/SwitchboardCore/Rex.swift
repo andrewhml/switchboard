@@ -59,7 +59,7 @@ public final class Rex: RexAPI {
             switch await Self.permission() {
             case noErr: allowed = true
             case OSStatus(procNotFound): break
-            default: onProblem("macOS blocks it. Allow Codex Micro Rex under Privacy & Security, Automation")
+            default: onProblem("macOS blocks it. Allow Switchboard under Privacy & Security, Automation")
             }
             if !allowed { try? await Task.sleep(for: .seconds(5)) }
         }

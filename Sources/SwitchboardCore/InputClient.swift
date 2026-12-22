@@ -144,7 +144,7 @@ final class InputClient {
 
     // Input closes a connection that has not signed in after 30 seconds.
     func requestAuthorization() async throws -> Token {
-        try JSONDecoder().decode(Token.self, from: await request("requestAuthorization", ["applicationName": "Codex Micro Rex"], timeout: .seconds(29)))
+        try JSONDecoder().decode(Token.self, from: await request("requestAuthorization", ["applicationName": "Switchboard"], timeout: .seconds(29)))
     }
 
     func authenticate(_ token: Token) async throws {

@@ -1,8 +1,8 @@
 import AppKit
-import MicroRex
+import SwitchboardCore
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-let usage = "Usage: codex-micro-rex pair | add-layer rex|general [--dry-run] | run | install | uninstall"
+let usage = "Usage: switchboard pair | add-layer rex|general [--dry-run] | run | install | uninstall"
 var bridge: Bridge?
 var signals: [DispatchSourceSignal] = []
 

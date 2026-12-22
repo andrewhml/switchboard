@@ -24,8 +24,8 @@ public struct Config: Decodable {
     }
 
     static let home = FileManager.default.homeDirectoryForCurrentUser
-    static let state = home.appending(path: ".local/state/codex-micro-rex")
-    static let path = home.appending(path: ".config/codex-micro-rex/config.json")
+    static let state = home.appending(path: ".local/state/switchboard")
+    static let path = home.appending(path: ".config/switchboard/config.json")
     static let pinsPath = state.appending(path: "pins.json")
 
     public static func load() throws -> Config {

@@ -1,6 +1,8 @@
-# codex-micro-rex
+# Switchboard
 
-Turns the Agent Keys on a Work Louder Codex Micro into live status lights and jump keys for [Rex](https://www.superlogical.com/rex/docs) terminal sessions, on this Mac and on other machines Rex can reach. Works with any program that reports its status to Rex, such as Claude Code and Codex CLI.
+Turns the Agent Keys on a Work Louder Codex Micro into live status lights and jump keys for [Rex](https://www.superlogical.com/rex/docs) terminal sessions, on this Mac and on other machines Rex can reach. It also switches the pad's layer to match the app in front. Works with any program that reports its status to Rex, such as Claude Code and Codex CLI.
+
+Switchboard runs alongside Work Louder's Input app, which still has to be open. It is not made by Work Louder, OpenAI or the makers of Rex.
 
 ## Keys on the Rex layer
 
@@ -54,13 +56,13 @@ Tested with Rex 1.0.2, Input 1.2.0 and pad firmware 0.7.0.
 
 ```sh
 ./build.sh
-mkdir -p ~/.config/codex-micro-rex
-cp -n config.example.json ~/.config/codex-micro-rex/config.json
+mkdir -p ~/.config/switchboard
+cp -n config.example.json ~/.config/switchboard/config.json
 ```
 
-`build.sh` puts `Codex Micro Rex.app` in `~/Applications`.
+`build.sh` puts `Switchboard.app` in `~/Applications`.
 
-Edit `~/.config/codex-micro-rex/config.json` before you add the layer:
+Edit `~/.config/switchboard/config.json` before you add the layer:
 
 - `hosts`: other machines, as the names you use with `rex -S NAME`
 - `legend`: where the on-screen key map sits: `bottom-right`, `bottom-left`, `top-right`, `top-left`, or `false` for none
@@ -72,16 +74,16 @@ Edit `~/.config/codex-micro-rex/config.json` before you add the layer:
 Then:
 
 ```sh
-micro=~/Applications/"Codex Micro Rex.app"/Contents/MacOS/codex-micro-rex
-"$micro" pair                 # approve the request in Input
-"$micro" add-layer rex        # once; a second run adds a second copy
-"$micro" add-layer general    # optional
+switchboard=~/Applications/Switchboard.app/Contents/MacOS/switchboard
+"$switchboard" pair                 # approve the request in Input
+"$switchboard" add-layer rex        # once; a second run adds a second copy
+"$switchboard" add-layer general    # optional
 cat rex/bindings.lua >> ~/.config/rex/init.lua
 rex config check && rex config reload
-"$micro" install              # starts now and at login
+"$switchboard" install              # starts now and at login
 ```
 
-macOS asks whether Codex Micro Rex may control Rex. Allow it; jumping depends on it. The bridge switches layers itself, so you don't need app links in Input. Deleting a linked layer in Input 1.2.0 can leave a dead link that stops switching.
+macOS asks whether Switchboard may control Rex. Allow it; jumping depends on it. The bridge switches layers itself, so you don't need app links in Input. Deleting a linked layer in Input 1.2.0 can leave a dead link that stops switching.
 
 ## Safety
 
@@ -92,9 +94,9 @@ macOS asks whether Codex Micro Rex may control Rex. Allow it; jumping depends on
 
 ## If something is off
 
-The log is `~/Library/Logs/codex-micro-rex.log`. If the bridge stops, the last colors stay lit until it returns. `"$micro" uninstall` stops it and removes it from login.
+The log is `~/Library/Logs/switchboard.log`. If the bridge stops, the last colors stay lit until it returns. `"$switchboard" uninstall` stops it and removes it from login.
 
-After changing the code, run `swift test`, then `./build.sh` and `"$micro" install` again. macOS may ask about Rex again, because the permission belongs to that exact build. To avoid that, set `SIGN_IDENTITY` to one of your code signing identities when you run `build.sh`.
+After changing the code, run `swift test`, then `./build.sh` and `"$switchboard" install` again. macOS may ask about Rex again, because the permission belongs to that exact build. To avoid that, set `SIGN_IDENTITY` to one of your code signing identities when you run `build.sh`.
 
 ## Credits
 

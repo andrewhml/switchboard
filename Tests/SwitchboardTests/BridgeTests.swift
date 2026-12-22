@@ -1,5 +1,5 @@
 import Testing
-@testable import MicroRex
+@testable import SwitchboardCore
 
 private func wait(_ ms: Int = 5) async { try? await Task.sleep(for: .milliseconds(ms)) }
 

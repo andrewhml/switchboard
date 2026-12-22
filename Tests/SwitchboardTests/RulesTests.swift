@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import MicroRex
+@testable import SwitchboardCore
 
 func pane(_ id: String, _ state: String? = nil, _ at: Double = 0, tab: String = "w") -> Pane { Pane(id: id, window: tab, state: state, at: at) }
 func session(_ id: String, _ panes: [Pane], tabs: [Tab]? = nil, focused: String? = nil) -> Session {
