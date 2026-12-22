@@ -101,3 +101,7 @@ After changing the code, run `swift test`, then `./build.sh` and `"$switchboard"
 ## Credits
 
 The pad connection follows the protocol of Work Louder's [InputKit](https://github.com/worklouder/input-kit).
+
+## License
+
+[MIT](LICENSE)
