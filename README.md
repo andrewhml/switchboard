@@ -46,17 +46,19 @@ Optional, for every other app. It works without the bridge, apart from one stick
 
 - macOS, the Rex app and its `rex` command
 - Work Louder Input 1.2.0 or later, running, with the pad connected over USB
-- Node 22.4 or later
+- Xcode 26 or later, to build it. It uses no other packages
 
 Tested with Rex 1.0.2, Input 1.2.0 and pad firmware 0.7.0.
 
 ## Setup
 
 ```sh
-npm install --ignore-scripts
+./build.sh
 mkdir -p ~/.config/codex-micro-rex
 cp -n config.example.json ~/.config/codex-micro-rex/config.json
 ```
+
+`build.sh` puts `Codex Micro Rex.app` in `~/Applications`.
 
 Edit `~/.config/codex-micro-rex/config.json` before you add the layer:
 
@@ -70,15 +72,16 @@ Edit `~/.config/codex-micro-rex/config.json` before you add the layer:
 Then:
 
 ```sh
-node src/cli.mjs pair         # approve the request in Input
-node src/cli.mjs add-layer rex        # once; a second run adds a second copy
-node src/cli.mjs add-layer general    # optional
+micro=~/Applications/"Codex Micro Rex.app"/Contents/MacOS/codex-micro-rex
+"$micro" pair                 # approve the request in Input
+"$micro" add-layer rex        # once; a second run adds a second copy
+"$micro" add-layer general    # optional
 cat rex/bindings.lua >> ~/.config/rex/init.lua
 rex config check && rex config reload
-node src/cli.mjs install      # starts now and at login
+"$micro" install              # starts now and at login
 ```
 
-macOS asks whether `node` may control Rex. Allow it; jumping depends on it. The bridge switches layers itself, so you don't need app links in Input. Deleting a linked layer in Input 1.2.0 can leave a dead link that stops switching.
+macOS asks whether Codex Micro Rex may control Rex. Allow it; jumping depends on it. The bridge switches layers itself, so you don't need app links in Input. Deleting a linked layer in Input 1.2.0 can leave a dead link that stops switching.
 
 ## Safety
 
@@ -89,4 +92,10 @@ macOS asks whether `node` may control Rex. Allow it; jumping depends on it. The 
 
 ## If something is off
 
-The log is `~/Library/Logs/codex-micro-rex.log`. If the bridge stops, the last colors stay lit until it returns. `node src/cli.mjs uninstall` stops it and removes it from login. Run `npm test` for the tests.
+The log is `~/Library/Logs/codex-micro-rex.log`. If the bridge stops, the last colors stay lit until it returns. `"$micro" uninstall` stops it and removes it from login.
+
+After changing the code, run `swift test`, then `./build.sh` and `"$micro" install` again. macOS may ask about Rex again, because the permission belongs to that exact build. To avoid that, set `SIGN_IDENTITY` to one of your code signing identities when you run `build.sh`.
+
+## Credits
+
+The pad connection follows the protocol of Work Louder's [InputKit](https://github.com/worklouder/input-kit).
