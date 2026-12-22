@@ -89,7 +89,7 @@ public final class Pad: PadAPI {
 
     private func findDevice() async throws {
         guard let client else { return }
-        guard let found = try await client.findPad() else { return lose() }
+        guard let found = try await client.pads().first else { return lose() }
         let info = try await client.deviceInfo(found)
         guard client === self.client else { return }
         device = found
@@ -117,7 +117,7 @@ public final class Pad: PadAPI {
 
     func selectLayer(_ layer: Int) async throws {
         guard let client, let device else { return }
-        try await client.selectLayer(device, layer)
+        do { try await client.selectLayer(device, layer) } catch { throw await checked(error) }
     }
 
     // The pad accepts 60 writes in 10 seconds over USB, shared with every other app. Stay under it.
@@ -126,6 +126,13 @@ public final class Pad: PadAPI {
         if writes.count >= 50 { try await Task.sleep(until: writes[0] + .seconds(10), clock: .continuous) }
         guard let client, let device else { throw Problem("The pad is not connected") }
         writes.append(.now)
-        try await client.light(device, "rex.agent.\(slot + 1)", look)
+        do { try await client.light(device, "rex.agent.\(slot + 1)", look) } catch { throw await checked(error) }
+    }
+
+    // Input says when a pad arrives but not always when it leaves, such as when the Mac sleeps. A
+    // failed write is the sign to look. `findDevice` picks it up again when Input reports it.
+    private func checked(_ error: Error) async -> Error {
+        if let client, let device, let found = try? await client.pads(), !found.contains(device), client === self.client { lose() }
+        return error
     }
 }

@@ -151,8 +151,8 @@ final class InputClient {
         try await request("authenticate", ["applicationId": token.applicationId, "token": token.token])
     }
 
-    func findPad() async throws -> Int? {
-        try JSONDecoder().decode([Device].self, from: await request("getDevices")).first { $0.deviceType == "codex_micro" }?.id
+    func pads() async throws -> [Int] {
+        try JSONDecoder().decode([Device].self, from: await request("getDevices")).filter { $0.deviceType == "codex_micro" }.map(\.id)
     }
 
     func deviceInfo(_ device: Int) async throws -> DeviceInfo {

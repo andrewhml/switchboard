@@ -26,7 +26,7 @@ public enum Commands {
         let client = try await InputClient.connect()
         defer { client.close() }
         try await client.authenticate(token)
-        guard let pad = try await client.findPad() else { throw Problem("No Codex Micro found. Connect it over USB and open Input.") }
+        guard let pad = try await client.pads().first else { throw Problem("No Codex Micro found. Connect it over USB and open Input.") }
         _ = try await client.deviceInfo(pad)
         try await client.addLayer(pad, layer)
         print("Added the layer. Running this again adds a second copy.")

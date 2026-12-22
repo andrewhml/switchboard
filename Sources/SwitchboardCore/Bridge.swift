@@ -9,8 +9,6 @@ public final class Bridge {
     }
     private final class Run {
         let key: String?
-        let at = ContinuousClock.now
-        var stepped = false
         var done: Task<Bool, Never>!
         init(key: String?) { self.key = key }
     }
@@ -22,9 +20,9 @@ public final class Bridge {
     let savePins: ([Pin?]) -> Void
     let write: (String) -> Void
     var confirmFor = Duration.seconds(4)
+    var retryAfter = Duration.seconds(2)
     private let repeatWindow = Duration.seconds(5)
     private let peekAfter = Duration.milliseconds(250)
-    private let doubleTap = Duration.milliseconds(450)
     private let holdBackAfterFailure = Duration.seconds(5)
 
     private var hosts: [(name: String, state: Host)]
@@ -39,10 +37,10 @@ public final class Bridge {
 
     private var stale = Set<Int>()
     private var dirty = false
+    private var retry: Task<Void, Never>?
     private var seen: [String: Double] = [:]
     private var held: [Int: (shown: Shown, timer: Task<Void, Error>)] = [:]
     private var running: Run?
-    private var lastRun: Run?
     private var lastPress: (key: String, at: ContinuousClock.Instant)?
     private var epoch = 0
     private var jump = 0
@@ -220,9 +218,13 @@ public final class Bridge {
                     note("Light \(i + 1): \(error.localizedDescription)")
                     stale.insert(i)
                     dirty = false
-                    Task {
-                        try? await Task.sleep(for: .seconds(2))
-                        draw()
+                    // One retry at a time. More would use up the writes the pad accepts and hold up the next press.
+                    if retry == nil {
+                        retry = Task {
+                            try? await Task.sleep(for: retryAfter)
+                            retry = nil
+                            draw()
+                        }
                     }
                     return
                 }
@@ -289,7 +291,6 @@ public final class Bridge {
     }
 
     // A quick second tap on the same key waits for the first, so it steps on from where that landed.
-    // A double tap inside the session on screen is one step, or two tabs would just swap back.
     // A tap on another key takes over at once.
     @discardableResult
     func press(_ shown: Shown) -> Task<Bool, Never> {
@@ -297,8 +298,6 @@ public final class Bridge {
         if same == nil { epoch += 1 }
         let mine = epoch
         let run = Run(key: shown.key)
-        let last = lastRun
-        lastRun = run
         jumps += 1
         run.done = Task {
             defer {
@@ -307,14 +306,13 @@ public final class Bridge {
             }
             if let same { _ = await same.value }
             guard mine == epoch else { return false }
-            if let last, last.stepped, last.key == run.key, run.at - last.at < doubleTap { return true }
-            return await open(shown, run)
+            return await open(shown)
         }
         running = run
         return run.done
     }
 
-    private func open(_ shown: Shown, _ run: Run) async -> Bool {
+    private func open(_ shown: Shown) async -> Bool {
         guard var session = find(shown.key) else { return false }
         let now = ContinuousClock.now
         let repeated = lastPress.map { $0.key == session.key && now - $0.at < repeatWindow } ?? false
@@ -322,10 +320,8 @@ public final class Bridge {
         jump += 1
         let mine = jump
         do {
-            // The once-a-second watcher can rule a session out. Only a match needs a fresh look.
-            let at = onScreen == session.id ? try await rex.screen() : Screen(front: false)
+            let at = try await rex.screen()
             let showing = at.front && at.session == session.id
-            run.stepped = showing
             if showing, let pane = at.pane { session.focused = pane }
             let target = pressTarget(session, shown: shown.pane, onScreen: showing, repeated: repeated)
             guard mine == jump else { return false }
@@ -366,42 +362,50 @@ public final class Bridge {
             guard let from = session.tabIndex(ofPane: id), let to = session.tabIndex(ofPane: pane) else { return 0 }
             return to - from
         }
-        // Together, so the screen changes without waiting for another machine's answer.
-        let focused = Task { if let pane { try await rex.focusPane(session.host, session.id, pane) } }
-        await Task.yield()
+        // Tabs change only in the app. Focusing a pane in another tab on the server can move the app's
+        // tab as well, and a step on top of that would run on into the next session.
         let distance = tabsAway(from)
-        if distance != 0 { try await rex.stepTabs(distance) } else { try await rex.showSession(session.id) }
-        try await focused.value
+        if distance != 0 { try await rex.stepTabs(distance) } else if from == nil || pane == nil { try await rex.showSession(session.id) }
         var missing = "no answer in time"
-        var (refocused, tabMoves) = (false, 0)
+        var (tabMoves, shows, focuses) = (distance != 0 ? 1 : 0, 0, 0)
         let began = ContinuousClock.now
+        var lastTry = began
         while .now < began + confirmFor, mine == jump {
             let at = try await rex.screen()
             guard mine == jump else { break }
-            let elsewhere = pane != nil && at.pane != pane
-            if at.front, at.session == session.id, !elsewhere {
+            let waited = .now - lastTry > confirmFor / 10
+            if !at.front || at.session != session.id {
+                missing = at.front ? "another session is showing" : "Rex is not in front"
+                if shows < 2, at.front && tabMoves > shows || waited {
+                    shows += 1
+                    lastTry = .now
+                    try await rex.showSession(session.id)
+                    continue
+                }
+            } else if pane == nil || at.pane == pane {
                 failedAt = nil
                 onScreen = session.id
                 see(session.panes.first { $0.id == pane })
                 draw()
                 return true
-            }
-            missing = !at.front ? "Rex is not in front" : at.session != session.id ? "another session is showing" : "another pane has focus"
-            if at.front, at.session == session.id {
+            } else if let pane {
+                missing = "another pane has focus"
                 let distance = tabsAway(at.pane)
                 if distance != 0, tabMoves < 3 {
                     tabMoves += 1
+                    lastTry = .now
                     try await rex.stepTabs(distance)
                     continue
                 }
                 // Rex can put its own last focus back while it brings a session up. Ask once more.
-                if distance == 0, let pane, !refocused, .now - began > confirmFor / 10 {
-                    refocused = true
+                if distance == 0, at.pane != nil, focuses == 0 || focuses == 1 && waited {
+                    focuses += 1
+                    lastTry = .now
                     try await rex.focusPane(session.host, session.id, pane)
                     continue
                 }
             }
-            try await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(20))
         }
         return failed(mine, missing)
     }

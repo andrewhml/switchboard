@@ -4,7 +4,8 @@ import Testing
 private func wait(_ ms: Int = 5) async { try? await Task.sleep(for: .milliseconds(ms)) }
 
 // A fake Rex with real state. Like the real app, it keeps its own tab for each session: the server's
-// focus picks the pane inside a tab, and only stepTabs changes which tab is on screen.
+// focus picks the pane inside a tab, and stepTabs walks through the tabs of all sessions. Sometimes the
+// app also follows the server's focus to another tab.
 private final class FakeRex: RexAPI {
     weak var bridge: Bridge!
     var front = true
@@ -16,6 +17,8 @@ private final class FakeRex: RexAPI {
     var stuck = false
     var tabsStuck = false
     var forgetsFirstFocus = false
+    var followsFocus = false
+    var overshoots = 0
     var afterScreen: () -> Void = {}
     var sent: [[String]] = []
     var shown: [String] = []
@@ -40,11 +43,18 @@ private final class FakeRex: RexAPI {
     func openApp() async throws { front = true }
     func stepTabs(_ count: Int) async throws {
         moves += 1
-        if !tabsStuck { tab[session, default: 0] += count }
+        guard !tabsStuck else { return }
+        let all = bridge.sessions.flatMap { s in s.tabs.indices.map { (s.id, $0) } }
+        let now = all.firstIndex { $0 == (session, tab[session] ?? 0) }!
+        let extra = overshoots > 0 ? count.signum() : 0
+        overshoots -= 1
+        let next = all[(now + count + extra + all.count) % all.count]
+        (session, tab[next.0]) = next
     }
     func focusPane(_ host: String, _ id: String, _ pane: String) async throws {
         focuses += 1
         focused[id] = forgetsFirstFocus && focuses == 1 ? nil : pane
+        if followsFocus, let index = bridge.sessions.first(where: { $0.id == id })?.tabIndex(ofPane: pane) { tab[id] = index }
     }
     func sendEnter(_ host: String, _ id: String, _ pane: String) async throws { sent.append([host, id, pane]) }
 }
@@ -54,7 +64,11 @@ private final class FakePad: PadAPI {
     var written: [Int] = []
     var selected: [Int] = []
     var blocked = false
+    var failing = false
+    var attempts = 0
     func light(_ slot: Int, _ look: Look) async throws {
+        attempts += 1
+        if failing { throw Problem("Device not found") }
         while blocked { await wait(1) }
         written.append(slot)
     }
@@ -178,15 +192,12 @@ struct BridgeTests {
         #expect(t.rex.pane("a") != shown.pane)
     }
 
-    @Test func `inside the session on screen, a double tap is one step and later taps step on`() async {
-        let t = await Setup([tabbed("home", ("h1", "working", 1), ("h2", "done", 1))])
-        t.bridge.onScreen = "home"
+    @Test func `inside the session on screen, every tap is one step, however quick`() async {
+        let t = await Setup([tabbed("home", ("h1", "working", 1), ("h2", "done", 1), ("h3", "idle", 1))])
         let shown = Shown(key: "|home", pane: "h1")
-        let taps = [t.bridge.press(shown), t.bridge.press(shown)]
-        for tap in taps { _ = await tap.value }
-        #expect(t.rex.pane("home") == "h2")
-        await wait(470)
-        _ = await t.bridge.press(shown).value
+        for tap in [t.bridge.press(shown), t.bridge.press(shown)] { #expect(await tap.value) }
+        #expect(t.rex.pane("home") == "h3")
+        #expect(await t.bridge.press(shown).value)
         #expect(t.rex.pane("home") == "h1")
     }
 
@@ -213,6 +224,25 @@ struct BridgeTests {
         t.rex.tabsStuck = true
         #expect(await !t.bridge.next().value)
         #expect(t.rex.moves == 3)
+    }
+
+    @Test func `tapping again stays in the session when the app also follows the server's focus`() async {
+        let t = await Setup([tabbed("home", ("h1", "working", 1)), tabbed("a", ("a1", "done", 2), ("a2", nil, 0)), tabbed("b", ("b1", "idle", 1))])
+        t.rex.followsFocus = true
+        let shown = t.shown("a")
+        #expect(await t.bridge.press(shown).value)
+        #expect(t.rex.pane("a") == "a1")
+        #expect(await t.bridge.press(shown).value)
+        #expect(t.rex.session == "a" && t.rex.pane("a") == "a2")
+    }
+
+    @Test func `a tab change that lands in another session comes back`() async {
+        let t = await Setup([tabbed("home", ("h1", "working", 1)), tabbed("a", ("a1", "done", 2), ("a2", nil, 0)), tabbed("b", ("b1", "idle", 1))])
+        let shown = t.shown("a")
+        #expect(await t.bridge.press(shown).value)
+        t.rex.overshoots = 1
+        #expect(await t.bridge.press(shown).value)
+        #expect(t.rex.session == "a" && t.rex.pane("a") == "a2")
     }
 
     @Test func `holding star shows the key map without jumping, and a tap jumps`() async {
@@ -273,6 +303,23 @@ struct BridgeTests {
         t.pad.written = []
         t.bridge.redraw()
         await t.bridge.drawing?.value
+        #expect(t.pad.written == [0, 1, 2, 3, 4, 5])
+    }
+
+    @Test func `a pad that fails gets one retry at a time, and every light once it answers`() async {
+        let t = await Setup()
+        t.bridge.retryAfter = .milliseconds(40)
+        t.pad.failing = true
+        for _ in 0..<15 {
+            t.bridge.redraw()
+            await wait(3)
+        }
+        t.pad.attempts = 0
+        await wait(210)
+        #expect((1...6).contains(t.pad.attempts))
+        t.pad.failing = false
+        t.pad.written = []
+        await wait(80)
         #expect(t.pad.written == [0, 1, 2, 3, 4, 5])
     }
 
