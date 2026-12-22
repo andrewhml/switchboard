@@ -47,13 +47,13 @@ func rexLayer(_ config: Config) -> [String: Any] {
                 [k("SA_7"), k("SA_8"), k("KC_ESC"), k("KA_1")],
                 [k("KA_2"), k("KC_NONE"), k("KC_ENT")],
             ],
-            // Counterclockwise, clockwise, press. Bound to scrolling in rex/bindings.lua.
+            // Clockwise, counterclockwise, press. Bound to scrolling in rex/bindings.lua.
             "encoders": [[k("KA_4"), k("KA_5"), k("KA_6")]],
             "joystick": stick(up: "KA_3", right: "KA_8", down: "KA_9", left: "KA_7"),
         ],
         actions: [
             chord(1, "New Tab", ["KC_LGUI"], "KC_T"), dictate(2, config.dictationKeys), spare(3, "Pane Up", "KC_UP"),
-            spare(4, "Scroll Up", "KC_F13"), spare(5, "Scroll Down", "KC_F16"), spare(6, "Latest", "KC_F17"),
+            spare(4, "Scroll Down", "KC_F13"), spare(5, "Scroll Up", "KC_F16"), spare(6, "Latest", "KC_F17"),
             spare(7, "Pane Left", "KC_LEFT"), spare(8, "Pane Right", "KC_RGHT"), spare(9, "Pane Down", "KC_DOWN"),
         ],
         smartActions: (1...slotCount).map { api($0, "Session \($0)", "rex.agent.\($0)") }

@@ -15,7 +15,7 @@ Switchboard runs alongside Work Louder's Input app, which still has to be open. 
 | Key 4 | New tab |
 | Mic | Dictation shortcut, held while the key is held |
 | Send | Enter |
-| Dial | Scroll, in a shell or a full-screen program. Press for the latest output |
+| Dial | Clockwise scrolls down, counterclockwise scrolls up, in a shell or a full-screen program. Press for the latest output |
 | Stick | Move to the pane in that direction. Input shows its own radial menu while you push |
 
 | Light | Meaning |

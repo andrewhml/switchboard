@@ -33,8 +33,8 @@ rex.action{ name = "micro_where", title = "Micro: Report Pane", run = function(c
   file:write(tostring(ctx.session_id) .. " " .. tostring(ctx.block_id))
   file:close()
 end }
-rex.bind("ctrl+alt+shift+f13", "micro_scroll_up")
-rex.bind("ctrl+alt+shift+f16", "micro_scroll_down")
+rex.bind("ctrl+alt+shift+f13", "micro_scroll_down")
+rex.bind("ctrl+alt+shift+f16", "micro_scroll_up")
 rex.bind("ctrl+alt+shift+f17", "micro_latest")
 rex.bind("ctrl+alt+shift+left", "pane.focus.left")
 rex.bind("ctrl+alt+shift+right", "pane.focus.right")
