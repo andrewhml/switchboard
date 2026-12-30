@@ -5,8 +5,8 @@ import IOKit
 // sleep, and Input 1.2.0 then hides the pad until it next reconnects. This notices when the Mac sees a
 // pad that Input does not list. Pads are known by an ID that changes with every connection.
 struct PadWatch {
-    // Input can take 31 seconds to read a slow pad. Time spent asleep does not count.
-    static let patience = Duration.seconds(35)
+    // Input can take 41 seconds to read a slow pad. Time spent asleep does not count.
+    static let patience = Duration.seconds(45)
     static let pause = Duration.seconds(600)
 
     private var listed: UInt64?
@@ -39,6 +39,8 @@ struct PadWatch {
 
 enum InputApp {
     static let bundleID = "it.focusense.input-app"
+    // Input can take over 30 seconds to quit while the pad is not answering it.
+    static let quitTime = Duration.seconds(120)
 
     // The connected Codex Micro as macOS sees it, over USB or Bluetooth.
     static func connectedPad() -> UInt64? {
@@ -70,11 +72,24 @@ enum InputApp {
             throw Problem("Input is not running")
         }
         app.terminate()
-        for _ in 0..<60 where !app.isTerminated { try await Task.sleep(for: .milliseconds(250)) }
-        guard app.isTerminated else { throw Problem("Input did not quit") }
-        let settings = NSWorkspace.OpenConfiguration()
-        settings.activates = false
-        settings.arguments = ["--autostart"]
-        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: settings)
+        try await reopen(once: { app.isTerminated }) {
+            let settings = NSWorkspace.OpenConfiguration()
+            settings.activates = false
+            settings.arguments = ["--autostart"]
+            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: settings)
+        }
+    }
+
+    static func reopen(
+        once isGone: () -> Bool, sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }, open: () async throws -> Void
+    ) async throws {
+        let step = Duration.milliseconds(250)
+        var waited = Duration.zero
+        while !isGone() {
+            guard waited < quitTime else { throw Problem("Input did not quit") }
+            try await sleep(step)
+            waited += step
+        }
+        try await open()
     }
 }
