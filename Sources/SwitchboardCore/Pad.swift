@@ -1,28 +1,22 @@
-import Foundation
-
-// The pairing token stays in the Keychain. The `security` tool owns the entry, so a rebuilt app can
-// still read it, and it goes in over stdin so it never shows up in the process list.
-enum Keychain {
-    private static let item = ["-s", "switchboard", "-a", "input-kit"]
-
-    static func load() async -> InputClient.Token? {
-        guard let text = try? await run("/usr/bin/security", ["find-generic-password"] + item + ["-w"]),
-              let data = Data(base64Encoded: text) else { return nil }
-        return try? JSONDecoder().decode(InputClient.Token.self, from: data)
-    }
-
-    static func save(_ token: InputClient.Token) async throws {
-        let value = try JSONEncoder().encode(token).base64EncodedString()
-        _ = try? await run("/usr/bin/security", ["-i"], input: "add-generic-password -U \(item.joined(separator: " ")) -w \(value)\n")
-        if await load() == nil { throw Problem("The pairing token could not be saved to the Keychain") }
-    }
-}
+import AppKit
 
 protocol PadAPI: AnyObject {
     var ready: Bool { get }
     func light(_ slot: Int, _ look: Look) async throws
     func selectLayer(_ layer: Int) async throws
 }
+
+// What macOS provides, so tests can stand in for the pad.
+protocol PadPort: AnyObject {
+    var onArrive: () -> Void { get set }
+    var onLeave: () -> Void { get set }
+    var onReport: (UnsafeBufferPointer<UInt8>) -> Void { get set }
+    func start()
+    func stop()
+    func open() throws
+    func send(_ reports: [[UInt8]]) async -> Bool
+}
+extension PadDevice: PadPort {}
 
 // Keeps a connection to the pad. `onReady` runs when it connects and when its layer changes.
 public final class Pad: PadAPI {
@@ -31,132 +25,160 @@ public final class Pad: PadAPI {
     var onReady: () -> Void = {}
     var onGone: () -> Void = {}
     var onProblem: (String) -> Void = { _ in }
+    var openApp: (String) -> Void = { path in
+        NSWorkspace.shared.openApplication(at: URL(filePath: path), configuration: NSWorkspace.OpenConfiguration())
+    }
+    var retryAfter = Duration.seconds(2)
+    var answerTime = Duration.seconds(1)
 
-    private var client: InputClient?
-    private var device: Int?
+    private let port: PadPort
+    private var link: PadLink?
+    private var greeting: Task<Void, Never>?
+    private var learning: Task<Void, Never>?
     private var layer: Int?
-    private var retry: Task<Void, Error>?
-    private var watch = PadWatch()
-    private var watcher: Task<Void, Error>?
-    private var delay = 2.0
-    private var stopped = false
+    // The pad names a pressed key by a number, and stores which name belongs to it.
+    private var names: [Int: String] = [:]
     private var writes: [ContinuousClock.Instant] = []
+    private(set) var ready = false
 
-    public init() {}
-
-    var ready: Bool { device != nil }
+    init(port: PadPort) { self.port = port }
+    public convenience init() { self.init(port: PadDevice()) }
 
     func start() {
-        Task { await open() }
-        watcher = Task {
-            while true {
-                try await Task.sleep(for: .seconds(5))
-                await unstick()
-            }
-        }
+        port.onArrive = { [weak self] in self?.greet() }
+        port.onLeave = { [weak self] in self?.lose() }
+        port.onReport = { [weak self] in self?.link?.receive($0) }
+        port.start()
     }
 
     func stop() {
-        stopped = true
-        retry?.cancel()
-        watcher?.cancel()
-        client?.close()
+        lose()
+        port.stop()
     }
 
-    private func open() async {
-        guard let token = await Keychain.load() else {
-            onProblem("Not paired yet. Run: switchboard pair")
-            return again()
-        }
-        var opened: InputClient?
-        do {
-            let client = try await InputClient.connect()
-            opened = client
-            self.client = client
-            client.onClose = { [weak self, weak client] in
-                guard let self, let client, self.client === client else { return }
-                self.client = nil
-                self.watch.reset()
-                self.lose()
-                self.again()
+    // After a sleep the pad can be connected and still not answer, so this asks until it does.
+    private func greet() {
+        lose()
+        greeting = Task {
+            while !Task.isCancelled {
+                do {
+                    try await hello()
+                    greeting = nil
+                    onConnected()
+                    onReady()
+                    return
+                } catch {
+                    if Task.isCancelled { return }
+                    onProblem(error.localizedDescription)
+                }
+                try? await Task.sleep(for: retryAfter)
             }
-            client.onKey = { [weak self] in self?.onKey($0, $1) }
-            client.onDevices = { [weak self] in
-                Task { do { try await self?.findDevice() } catch { self?.onProblem(error.localizedDescription) } }
-            }
-            client.onInfo = { [weak self] device, info in
-                guard let self, device == self.device, let layer = info.deviceStatus?.selectedLayerIndex, layer != self.layer else { return }
-                self.layer = layer
-                self.onReady()
-            }
-            try await client.authenticate(token)
-            try await findDevice()
-            delay = 2
-        } catch {
-            onProblem(error.localizedDescription)
-            // Closing it schedules the next try. Without a connection there is nothing to close.
-            if let opened { opened.close() } else { again() }
         }
     }
 
-    private func findDevice() async throws {
-        guard let client else { return }
-        guard let found = try await client.pads().first else { return lose() }
-        let info = try await client.deviceInfo(found)
-        guard client === self.client else { return }
-        device = found
-        layer = info.deviceStatus?.selectedLayerIndex
-        onConnected()
-        onReady()
-    }
-
-    // Restarts Input when it has lost track of a pad that is connected to the Mac.
-    private func unstick() async {
-        guard let client, !InputApp.screenLocked else { return watch.reset() }
-        guard let pad = InputApp.connectedPad(), watch.needsCheck(pad) else { return }
-        guard let pads = try? await client.pads(), client === self.client else { return }
-        if let device, !pads.contains(device) { lose() }
-        guard watch.stuck(pad, listed: !pads.isEmpty), !InputApp.inFront else { return }
-        watch.restarted()
-        onProblem("Input does not list the connected pad. Restarting Input")
-        do { try await InputApp.restart() } catch { onProblem(error.localizedDescription) }
+    private func hello() async throws {
+        link?.close()
+        try port.open()
+        let link = PadLink { [port] in await port.send($0) }
+        link.answerTime = answerTime
+        link.onNotify = { [weak self] in self?.notified($0, $1) }
+        self.link = link
+        let status = try await JSONDecoder().decode(Answer<Status>.self, from: link.request("device.status")).result
+        names = try await readNames(link)
+        try Task.checkCancellation()
+        layer = status.layer_index
+        ready = true
     }
 
     private func lose() {
-        guard device != nil else { return }
-        device = nil
+        greeting?.cancel()
+        greeting = nil
+        link?.close()
+        link = nil
+        guard ready else { return }
+        ready = false
         onGone()
     }
 
-    private func again() {
-        guard !stopped else { return }
-        retry?.cancel()
-        let wait = delay
-        delay = min(delay * 2, 30)
-        retry = Task {
-            try await Task.sleep(for: .seconds(wait))
-            await open()
+    private struct Answer<Result: Decodable>: Decodable { var result: Result }
+    private struct Status: Decodable { var layer_index: Int }
+    private struct Part: Decodable { var total_size: Int; var data: Data }
+
+    private func readNames(_ link: PadLink) async throws -> [Int: String] {
+        struct File: Decodable {
+            struct Action: Decodable {
+                struct Payload: Decodable { var id: String? }
+                var type: String
+                var payload: Payload?
+            }
+            var smartActions: [String: Action]
+        }
+        var (data, size) = (Data(), 1)
+        while data.count < size {
+            let answer = try await link.request("fs.readbin", #"{"file":"smart_actions.json","offset":\#(data.count),"len":384}"#)
+            let part = try JSONDecoder().decode(Answer<Part>.self, from: answer).result
+            guard !part.data.isEmpty else { throw Problem("The pad's key names could not be read") }
+            size = part.total_size
+            data += part.data
+        }
+        var names: [Int: String] = [:]
+        for (key, action) in try JSONDecoder().decode(File.self, from: data).smartActions {
+            if let number = Int(key.dropFirst(3)) { names[number] = action.type == "API" ? action.payload?.id ?? "" : "" }
+        }
+        return names
+    }
+
+    private func notified(_ method: String, _ params: [String: Any]) {
+        switch method {
+        case "kb.sa":
+            guard let number = params["sa"] as? Int, let act = params["act"] as? Int, (0...2).contains(act) else { return }
+            guard let name = names[number] else { return relearn() }
+            if !name.isEmpty { onKey(name, ["release", "press", "click"][act]) }
+        case "kb.pl":
+            guard ready, let now = params["l"] as? Int, now != layer else { return }
+            layer = now
+            onReady()
+        case "kb.sa.openapp":
+            if let path = params["path"] as? String, path.hasSuffix(".app") { openApp(path) }
+        default: break
         }
     }
 
-    func selectLayer(_ layer: Int) async throws {
-        guard let client, let device else { return }
-        do { try await client.selectLayer(device, layer) } catch { throw await checked(error) }
+    // An unknown key number means the layers were edited in Input since the pad connected.
+    private func relearn() {
+        guard let link, ready, learning == nil else { return }
+        learning = Task {
+            if let found = try? await readNames(link), link === self.link { names = found }
+            learning = nil
+        }
     }
 
-    // The pad accepts 60 writes in 10 seconds over USB, shared with every other app. Stay under it.
+    func selectLayer(_ wanted: Int) async throws {
+        guard let link, ready, wanted != layer else { return }
+        try await checked(link) { try await link.request("kb.pl.set", #"{"p":0,"l":\#(wanted)}"#) }
+        // The pad also announces the change, but that message can get lost.
+        guard link === self.link, layer != wanted else { return }
+        layer = wanted
+        onReady()
+    }
+
+    // Input allows 40 writes in 10 seconds over Bluetooth. Stay under that.
     func light(_ slot: Int, _ look: Look) async throws {
         writes.removeAll { $0 < .now - .seconds(10) }
-        if writes.count >= 50 { try await Task.sleep(until: writes[0] + .seconds(10), clock: .continuous) }
-        guard let client, let device else { throw Problem("The pad is not connected") }
+        if writes.count >= 40 { try await Task.sleep(until: writes[0] + .seconds(10), clock: .continuous) }
+        guard let link, ready, let number = names.first(where: { $0.value == "rex.agent.\(slot + 1)" })?.key else {
+            throw Problem("The pad is not connected")
+        }
         writes.append(.now)
-        do { try await client.light(device, "rex.agent.\(slot + 1)", look) } catch { throw await checked(error) }
+        let params = #"{"sa":[\#(number)],"c":\#(look.color),"b":\#(look.brightness),"e":\#(look.effect),"s":0.35}"#
+        try await checked(link) { try await link.request("kb.sa.rgb", params) }
     }
 
-    // Input says when a pad arrives but not always when it leaves, such as when the Mac sleeps. A
-    // failed write is the sign to look. `findDevice` picks it up again when Input reports it.
-    private func checked(_ error: Error) async -> Error {
-        if let client, let device, let found = try? await client.pads(), !found.contains(device), client === self.client { lose() }
-        return error
+    // A pad that stops answering is connected afresh at once, rather than left until its next reconnect.
+    private func checked(_ link: PadLink, _ work: () async throws -> Void) async throws {
+        do { try await work() } catch let error as Silence {
+            if link === self.link, ready { greet() }
+            throw error
+        }
     }
 }

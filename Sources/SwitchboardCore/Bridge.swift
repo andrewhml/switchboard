@@ -67,9 +67,12 @@ public final class Bridge {
 
     private func watch(_ pad: Pad, _ rex: Rex) {
         pad.onReady = { [self] in redraw() }
-        pad.onConnected = { [self] in followApp() }
+        pad.onConnected = { [self] in
+            note("Pad connected")
+            followApp()
+        }
         pad.onProblem = { [self] in note("Pad: \($0)") }
-        pad.onGone = { [self] in write("Pad disconnected") }
+        pad.onGone = { [self] in note("Pad disconnected") }
         pad.onKey = { [self] in key($0, $1) }
         pad.start()
         stops.append(pad.stop)

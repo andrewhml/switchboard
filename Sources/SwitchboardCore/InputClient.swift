@@ -1,6 +1,25 @@
 import Foundation
 
-// A client for Work Louder Input's local WebSocket API: JSON-RPC 2.0, one request at a time.
+// The pairing token stays in the Keychain. The `security` tool owns the entry, so a rebuilt app can
+// still read it, and it goes in over stdin so it never shows up in the process list.
+enum Keychain {
+    private static let item = ["-s", "switchboard", "-a", "input-kit"]
+
+    static func load() async -> InputClient.Token? {
+        guard let text = try? await run("/usr/bin/security", ["find-generic-password"] + item + ["-w"]),
+              let data = Data(base64Encoded: text) else { return nil }
+        return try? JSONDecoder().decode(InputClient.Token.self, from: data)
+    }
+
+    static func save(_ token: InputClient.Token) async throws {
+        let value = try JSONEncoder().encode(token).base64EncodedString()
+        _ = try? await run("/usr/bin/security", ["-i"], input: "add-generic-password -U \(item.joined(separator: " ")) -w \(value)\n")
+        if await load() == nil { throw Problem("The pairing token could not be saved to the Keychain") }
+    }
+}
+
+// A client for Work Louder Input's local WebSocket API: JSON-RPC 2.0, one request at a time. Only
+// `pair` and `add-layer` use it.
 // Follows the protocol of Work Louder's InputKit (https://github.com/worklouder/input-kit).
 final class InputClient {
     struct Device: Decodable { var id: Int; var deviceType: String }
@@ -11,9 +30,6 @@ final class InputClient {
     }
     struct Token: Codable { var applicationId: String; var token: String }
 
-    var onKey: (_ id: String, _ action: String) -> Void = { _, _ in }
-    var onDevices: () -> Void = {}
-    var onInfo: (Int, DeviceInfo) -> Void = { _, _ in }
     var onClose: () -> Void = {}
 
     // Input gives the pad 10 seconds, then answers with an error. Longer silence means the connection is dead.
@@ -96,19 +112,6 @@ final class InputClient {
             }
             return
         }
-        let params = message["params"] as? [String: Any] ?? [:]
-        switch message["method"] as? String {
-        case "keyTriggered":
-            if let id = params["identifier"] as? String, let action = params["action"] as? String { onKey(id, action) }
-        case "devicesUpdated":
-            onDevices()
-        case "deviceInfoChanged":
-            guard let device = params["deviceId"] as? Int,
-                  let info = try? JSONDecoder().decode(DeviceInfo.self, from: encode(params["deviceInfo"] ?? NSNull())) else { return }
-            usb = info.isUsbConnection
-            onInfo(device, info)
-        default: break
-        }
     }
 
     private func encode(_ value: Any) -> Data { (try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)) ?? Data() }
@@ -170,17 +173,6 @@ final class InputClient {
         let info = try JSONDecoder().decode(DeviceInfo.self, from: await request("getDeviceInfo", ["deviceId": device]))
         usb = info.isUsbConnection
         return info
-    }
-
-    func selectLayer(_ device: Int, _ layer: Int) async throws {
-        try await request("setActiveProfileLayer", ["deviceId": device, "profileIndex": 0, "layerIndex": layer], write: true)
-    }
-
-    func light(_ device: Int, _ identifier: String, _ look: Look) async throws {
-        try await request("setKeyLighting", [
-            "deviceId": device, "identifier": identifier, "isRegex": false, "speed": 0.35,
-            "color": look.color, "brightness": look.brightness, "effect": look.effect,
-        ], write: true)
     }
 
     func addLayer(_ device: Int, _ definition: [String: Any]) async throws {
