@@ -2,7 +2,7 @@
 
 Turns the Agent Keys on a Work Louder Codex Micro into live status lights and jump keys for [Rex](https://www.superlogical.com/rex/docs) terminal sessions, on this Mac and on other machines Rex can reach. It also switches the pad's layer to match the app in front. Works with any program that reports its status to Rex, such as Claude Code and Codex CLI.
 
-Switchboard runs alongside Work Louder's Input app, which still has to be open. It is not made by Work Louder, OpenAI or the makers of Rex.
+Switchboard talks to the pad directly, over USB or Bluetooth. Work Louder's Input app is needed only to set up or edit layers and to update the pad's firmware; it can stay closed the rest of the time. Switchboard is not made by Work Louder, OpenAI or the makers of Rex.
 
 ## Keys on the Rex layer
 
@@ -16,7 +16,7 @@ Switchboard runs alongside Work Louder's Input app, which still has to be open. 
 | Mic | Dictation shortcut, held while the key is held |
 | Send | Enter |
 | Dial | Clockwise scrolls down, counterclockwise scrolls up, in a shell or a full-screen program. Press for the latest output |
-| Stick | Move to the pane in that direction. Input shows its own radial menu while you push |
+| Stick | Move to the pane in that direction. If Input is open, it shows its own radial menu while you push |
 
 | Light | Meaning |
 |---|---|
@@ -32,7 +32,7 @@ Keys without a pin fill themselves. A waiting session can take the key of the le
 
 ## Keys on the General layer
 
-Optional, for every other app. It works without the bridge, apart from one stick direction.
+Optional, for every other app. The app keys and one stick direction need the bridge; the rest works without it.
 
 | Control | Does |
 |---|---|
@@ -47,7 +47,7 @@ Optional, for every other app. It works without the bridge, apart from one stick
 ## Requirements
 
 - macOS, the Rex app and its `rex` command
-- Work Louder Input 1.2.0 or later, running, with the pad connected over USB
+- Work Louder Input 1.2.0 or later, for setup, with the pad connected over USB
 - Xcode 26 or later, to build it. It uses no other packages
 
 Tested with Rex 1.0.2, Input 1.2.0 and pad firmware 0.7.0.
@@ -83,7 +83,14 @@ rex config check && rex config reload
 "$switchboard" install              # starts now and at login
 ```
 
-macOS asks whether Switchboard may control Rex. Allow it; jumping depends on it. The bridge switches layers itself, so you don't need app links in Input. Deleting a linked layer in Input 1.2.0 can leave a dead link that stops switching.
+macOS asks for two permissions:
+
+- **Control Rex:** jumping depends on it.
+- **Input Monitoring:** macOS requires it for any app that talks to a keyboard. Switchboard opens only the Codex Micro and ignores its ordinary key reports. Turn it on in System Settings > Privacy & Security > Input Monitoring.
+
+After that, quit Input and turn off its start at login. If both are open, the app keys are handled twice.
+
+The bridge switches layers itself, so you don't need app links in Input. Deleting a linked layer in Input 1.2.0 can leave a dead link that stops switching.
 
 ## Safety
 
@@ -94,13 +101,13 @@ macOS asks whether Switchboard may control Rex. Allow it; jumping depends on it.
 
 ## If something is off
 
-The log is `~/Library/Logs/switchboard.log`. If the bridge stops, the last colors stay lit until it returns. If the Mac sees the pad but Input has not listed it for 45 seconds, which can happen over Bluetooth after a sleep, the bridge quits Input and opens it again. It does this at most once every 10 minutes, and never while Input is in front or the screen is locked. `"$switchboard" uninstall` stops it and removes it from login.
+The log is `~/Library/Logs/switchboard.log`. If the bridge stops, the last colors stay lit until it returns. If the pad is connected but silent, which can happen over Bluetooth after a sleep, the bridge logs "The pad is not answering" and connects afresh every few seconds until it answers. `"$switchboard" uninstall` stops it and removes it from login.
 
-After changing the code, run `swift test`, then `./build.sh` and `"$switchboard" install` again. macOS may ask about Rex again, because the permission belongs to that exact build. To avoid that, set `SIGN_IDENTITY` to one of your code signing identities when you run `build.sh`.
+After changing the code, run `swift test`, then `./build.sh` and `"$switchboard" install` again. macOS may ask for the permissions again, because they belong to that exact build. To avoid that, set `SIGN_IDENTITY` to one of your code signing identities when you run `build.sh`.
 
 ## Credits
 
-The pad connection follows the protocol of Work Louder's [InputKit](https://github.com/worklouder/input-kit).
+The `pair` and `add-layer` commands follow the protocol of Work Louder's [InputKit](https://github.com/worklouder/input-kit). The direct connection uses the pad's own messages, which Work Louder has not documented, so a firmware update could change them.
 
 ## License
 
