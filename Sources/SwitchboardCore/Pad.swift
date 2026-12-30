@@ -36,6 +36,8 @@ public final class Pad: PadAPI {
     private var device: Int?
     private var layer: Int?
     private var retry: Task<Void, Error>?
+    private var watch = PadWatch()
+    private var watcher: Task<Void, Error>?
     private var delay = 2.0
     private var stopped = false
     private var writes: [ContinuousClock.Instant] = []
@@ -44,11 +46,20 @@ public final class Pad: PadAPI {
 
     var ready: Bool { device != nil }
 
-    func start() { Task { await open() } }
+    func start() {
+        Task { await open() }
+        watcher = Task {
+            while true {
+                try await Task.sleep(for: .seconds(5))
+                await unstick()
+            }
+        }
+    }
 
     func stop() {
         stopped = true
         retry?.cancel()
+        watcher?.cancel()
         client?.close()
     }
 
@@ -65,6 +76,7 @@ public final class Pad: PadAPI {
             client.onClose = { [weak self, weak client] in
                 guard let self, let client, self.client === client else { return }
                 self.client = nil
+                self.watch.reset()
                 self.lose()
                 self.again()
             }
@@ -96,6 +108,18 @@ public final class Pad: PadAPI {
         layer = info.deviceStatus?.selectedLayerIndex
         onConnected()
         onReady()
+    }
+
+    // Restarts Input when it has lost track of a pad that is connected to the Mac.
+    private func unstick() async {
+        guard let client, !InputApp.screenLocked else { return watch.reset() }
+        guard let pad = InputApp.connectedPad(), watch.needsCheck(pad) else { return }
+        guard let pads = try? await client.pads(), client === self.client else { return }
+        if let device, !pads.contains(device) { lose() }
+        guard watch.stuck(pad, listed: !pads.isEmpty), !InputApp.inFront else { return }
+        watch.restarted()
+        onProblem("Input does not list the connected pad. Restarting Input")
+        do { try await InputApp.restart() } catch { onProblem(error.localizedDescription) }
     }
 
     private func lose() {

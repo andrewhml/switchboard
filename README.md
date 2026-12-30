@@ -94,7 +94,7 @@ macOS asks whether Switchboard may control Rex. Allow it; jumping depends on it.
 
 ## If something is off
 
-The log is `~/Library/Logs/switchboard.log`. If the bridge stops, the last colors stay lit until it returns. `"$switchboard" uninstall` stops it and removes it from login.
+The log is `~/Library/Logs/switchboard.log`. If the bridge stops, the last colors stay lit until it returns. If the Mac sees the pad but Input has not listed it for 35 seconds, which can happen over Bluetooth after a sleep, the bridge quits Input and opens it again. It does this at most once every 10 minutes, and never while Input is in front or the screen is locked. `"$switchboard" uninstall` stops it and removes it from login.
 
 After changing the code, run `swift test`, then `./build.sh` and `"$switchboard" install` again. macOS may ask about Rex again, because the permission belongs to that exact build. To avoid that, set `SIGN_IDENTITY` to one of your code signing identities when you run `build.sh`.
 

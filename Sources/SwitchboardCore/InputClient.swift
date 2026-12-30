@@ -16,6 +16,16 @@ final class InputClient {
     var onInfo: (Int, DeviceInfo) -> Void = { _, _ in }
     var onClose: () -> Void = {}
 
+    // Input gives the pad 10 seconds, then answers with an error. Longer silence means the connection is dead.
+    static let answerTime = Duration.seconds(15)
+
+    // By default macOS ends a connection's task after 7 days without reporting an error.
+    static let session = {
+        let settings = URLSessionConfiguration.default
+        settings.timeoutIntervalForResource = 10 * 365 * 24 * 60 * 60
+        return URLSession(configuration: settings)
+    }()
+
     private let socket: URLSessionWebSocketTask
     private var closed = false
     private var nextID = 1
@@ -27,15 +37,15 @@ final class InputClient {
     private var nextWrite = ContinuousClock.now
     private var usb = false
 
-    private init(host: String) {
-        socket = URLSession.shared.webSocketTask(with: URL(string: "ws://\(host):19147/input")!)
+    private init(_ url: URL) {
+        socket = Self.session.webSocketTask(with: url)
         socket.maximumMessageSize = 16 << 20
     }
 
     // Input listens on one loopback address, and which one has varied between versions.
-    static func connect() async throws -> InputClient {
-        for host in ["[::1]", "127.0.0.1"] {
-            let client = InputClient(host: host)
+    static func connect(to addresses: [String] = ["[::1]:19147", "127.0.0.1:19147"]) async throws -> InputClient {
+        for address in addresses {
+            let client = InputClient(URL(string: "ws://\(address)/input")!)
             if await client.open() { return client }
         }
         throw Problem("Could not connect to Input. Check that it is open and its WebSocket API is enabled")
@@ -104,7 +114,7 @@ final class InputClient {
     private func encode(_ value: Any) -> Data { (try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)) ?? Data() }
 
     @discardableResult
-    private func request(_ method: String, _ params: [String: Any]? = nil, write: Bool = false, timeout: Duration = .seconds(10)) async throws -> Data {
+    private func request(_ method: String, _ params: [String: Any]? = nil, write: Bool = false, timeout: Duration = answerTime) async throws -> Data {
         let id = nextID
         nextID += 1
         var frame: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method]
@@ -122,6 +132,7 @@ final class InputClient {
                 guard let current = waiting, current.id == id else { return }
                 waiting = nil
                 current.reply.resume(throwing: Problem("Input did not answer \(method) in time"))
+                close()
             }
             defer { expiry.cancel() }
             return try await withCheckedThrowingContinuation { reply in
@@ -151,8 +162,8 @@ final class InputClient {
         try await request("authenticate", ["applicationId": token.applicationId, "token": token.token])
     }
 
-    func pads() async throws -> [Int] {
-        try JSONDecoder().decode([Device].self, from: await request("getDevices")).filter { $0.deviceType == "codex_micro" }.map(\.id)
+    func pads(timeout: Duration = answerTime) async throws -> [Int] {
+        try JSONDecoder().decode([Device].self, from: await request("getDevices", timeout: timeout)).filter { $0.deviceType == "codex_micro" }.map(\.id)
     }
 
     func deviceInfo(_ device: Int) async throws -> DeviceInfo {
