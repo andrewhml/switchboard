@@ -34,7 +34,11 @@ final class PadDevice {
         device = nil
     }
 
+    // Over Bluetooth the pad is one device. Over USB it is four, and only one of them takes messages.
+    static func takesMessages(outputSize: Int?) -> Bool { outputSize == 64 }
+
     private func arrived(_ found: IOHIDDevice) {
+        guard Self.takesMessages(outputSize: IOHIDDeviceGetProperty(found, kIOHIDMaxOutputReportSizeKey as CFString) as? Int) else { return }
         // A pad that moves between USB and Bluetooth can show up twice for a moment. The newest one counts.
         shut()
         device = found

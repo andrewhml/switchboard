@@ -80,6 +80,14 @@ struct PadTests {
         #expect(PadLink.reports(#"{"m":"kb.pl.set","p":{"p":0,"l":2},"id":1001}"#).count == 1)
     }
 
+    // Recorded on 2026-12-30: over USB the pad is four devices, and the keyboard one arrives last.
+    @Test func `only the part of the pad that takes messages is used`() {
+        let usb = [("mouse", 0), ("media keys", 0), ("messages", 64), ("keyboard", 1)]
+        #expect(usb.filter { PadDevice.takesMessages(outputSize: $0.1) }.map(\.0) == ["messages"])
+        #expect(PadDevice.takesMessages(outputSize: 64), "Bluetooth is one device for everything")
+        #expect(!PadDevice.takesMessages(outputSize: nil))
+    }
+
     @Test func `presses arrive under the names stored on the pad`() async {
         port.onArrive()
         await until { pad.ready }
